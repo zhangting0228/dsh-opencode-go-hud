@@ -12,6 +12,9 @@
     "url": "https://github.com/zhangting0228/dsh-opencode-go-hud/issues"
   },
   "license": "MIT",
+  "engines": {
+    "dsh": ">=0.4.0-alpha.1"
+  },
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -58,7 +61,6 @@
     "billing"
   ]
 }
-
 
 
 
