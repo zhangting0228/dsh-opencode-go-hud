@@ -1,5 +1,14 @@
 # 变更日志
 
+## [Unreleased]
+
+### 更名与仓库迁移
+- 插件更名为 **OpenCode Go HUD**，展示标题更新为 `OpenCode Go HUD`
+- npm 包名与 GitHub 仓库统一为 `dsh-opencode-go-hud`
+- 宿主与服务名更新为 `opencode-go-hud` / `opencode-go-hud-client`，bundle 行 ID 更新为 `opencode-go-hud`
+- 版本更新检查指向 `zhangting0228/dsh-opencode-go-hud`
+- 同步更新 README、banner、界面截图与安装命令；原有 `dsh-opencode-go-usage` 本地配置、日志和缓存路径保持不变，避免丢失已有数据
+
 ## [1.7.1] - 2026-08-17
 
 ### 凭据指引

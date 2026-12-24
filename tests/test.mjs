@@ -1,4 +1,4 @@
-// dsh-opencode-go-usage 自动化测试(纯 Node,无外部依赖)
+// dsh-opencode-go-hud 自动化测试(纯 Node,无外部依赖)
 //
 // 用 Node 内置 test runner 直接执行真实的构建产物(lib/index.js、lib/client.js),
 // 覆盖:
@@ -132,7 +132,7 @@ function mkAssistantEvent(model, provider = 'opencode-go', usage) {
 // ---------------------------------------------------------------------------
 test('lib/index.js 导出 host ESM 契约(name/apply)', async () => {
   const m = await import(HOST_URL)
-  assert.equal(m.name, 'opencode-go-usage')
+  assert.equal(m.name, 'opencode-go-hud')
   assert.equal(typeof m.apply, 'function')
 })
 
@@ -730,12 +730,12 @@ test('lib/client.js 以注册形态加载并可 materialize', async () => {
     Symbol, Object,
   })
   runInContext(client, sandbox) // 经典 script 语义:顶层无 export
-  assert.equal(registered.id, 'dsh-opencode-go-usage')
+  assert.equal(registered.id, 'dsh-opencode-go-hud')
   assert.equal(typeof registered.factory, 'function')
 
   const React = { createElement: () => ({}) }
   const mod = registered.factory((spec) => { if (spec === 'react') return React; throw new Error('unexpected require ' + spec) })
-  assert.equal(mod.name, 'opencode-go-usage-client')
+  assert.equal(mod.name, 'opencode-go-hud-client')
   assert.equal(typeof mod.apply, 'function')
 })
 

@@ -1,7 +1,16 @@
 {
-  "name": "dsh-opencode-go-usage",
+  "name": "dsh-opencode-go-hud",
   "version": "1.7.1",
-  "description": "OpenCode Go 用量与花费面板 — DeepSeek Harness 插件:可拖拽缩放的悬浮仪表盘,实时展示 OpenCode Go 配额、逐请求用量与花费",
+  "description": "OpenCode Go HUD — OpenCode Go 用量与花费悬浮仪表盘，DeepSeek Harness (DSH) 插件：可拖拽缩放，实时展示 OpenCode Go 配额、官方 Console 用量与 DSH 会话花费",
+  "author": "zhangting0228",
+  "homepage": "https://github.com/zhangting0228/dsh-opencode-go-hud#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zhangting0228/dsh-opencode-go-hud.git"
+  },
+  "bugs": {
+    "url": "https://github.com/zhangting0228/dsh-opencode-go-hud/issues"
+  },
   "license": "MIT",
   "type": "module",
   "main": "./lib/index.js",
@@ -39,13 +48,16 @@
     "deepseek-harness",
     "cordis",
     "plugin",
+    "opencode-go",
     "opencode",
+    "hud",
     "usage",
+    "quota",
+    "dashboard",
     "cost",
     "billing"
   ]
 }
-
 
 
 

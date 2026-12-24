@@ -1,4 +1,4 @@
-// OpenCode Go 用量面板 — Host 半区
+// OpenCode Go HUD — Host 半区
 //
 // 用法:把本文件内容作为 cordis_define 的 code.host 传入(函数体),
 // 或按 bundle 插件方式安装(见 README)。
@@ -70,7 +70,7 @@ return {
         const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null
         const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null
         const done = () => { if (timer) clearTimeout(timer) }
-        fetch('https://raw.githubusercontent.com/Xenia0922/dsh-opencode-go-usage/main/package.json', ctrl ? { signal: ctrl.signal } : {})
+        fetch('https://raw.githubusercontent.com/zhangting0228/dsh-opencode-go-hud/main/package.json', ctrl ? { signal: ctrl.signal } : {})
           .then((r) => (r.ok ? r.json() : null))
           .then((p) => {
             done()

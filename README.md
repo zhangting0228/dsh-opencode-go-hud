@@ -1,21 +1,21 @@
 <p align="center">
-  <img src="assets/banner.svg" width="100%" alt="dsh-opencode-go-usage — OpenCode Go 用量与花费面板" />
+  <img src="assets/banner.svg" width="100%" alt="dsh-opencode-go-hud — OpenCode Go 用量与花费 HUD" />
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license: MIT" /></a>
-  <a href="https://github.com/zhangting0228/dsh-opencode-go-usage"><img src="https://img.shields.io/badge/version-v1.7.1-22c3a6" alt="最新版本" /></a>
+  <a href="https://github.com/zhangting0228/dsh-opencode-go-hud"><img src="https://img.shields.io/badge/version-v1.7.1-22c3a6" alt="最新版本" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-2a3558" alt="平台：Windows、macOS、Linux" />
   <img src="https://img.shields.io/badge/runtime-DSH%20plugin-4d6bfe" alt="运行时：DSH 插件" />
   <img src="https://img.shields.io/badge/tests-27%20passing-22c3a6" alt="测试：27 通过" />
   <img src="https://img.shields.io/badge/maintenance-discontinued-ff9f1c" alt="维护状态：无限期停更" />
 </p>
 
->  **2026-12 适配说明**：此版本在原始 v1.7.1 基础上修复了与 DSH 0.4 的 shell API 兼容问题，并适配新版 OpenCode Console（`/console/org_.../usage/me`）。新版凭据需要填写 `__Host-console_session` Cookie 的 Value 与地址栏中的 `org_...` 组织 ID；旧版 `wrk_...` 配置仍保留兼容。
+>  **2026-12 适配说明**：本仓库已更名为 **OpenCode Go HUD**，包名与仓库名统一为 `dsh-opencode-go-hud`。此版本在原始 v1.7.1 基础上修复了与 DSH 0.4 的 shell API 兼容问题，并适配新版 OpenCode Console（`/console/org_.../usage/me`）。新版凭据需要填写 `__Host-console_session` Cookie 的 Value 与地址栏中的 `org_...` 组织 ID；旧版 `wrk_...` 配置仍保留兼容。
 
-# OpenCode Go 用量面板
+# OpenCode Go HUD
 
-一个用于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的 DSH 插件。它在桌面右下角提供可拖动、可缩放的悬浮面板，用于查看 OpenCode Go 的账户级用量、配额和 DSH 会话分析。
+**OpenCode Go HUD（OpenCode Go 用量仪表盘）** 是一个用于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的 DSH 插件。它在桌面右下角提供可拖动、可缩放的悬浮 HUD 仪表盘，用于查看 OpenCode Go 的账户级用量、配额和 DSH 会话分析。
 
 数据在本机处理。网络请求只发往 `opencode.ai`，以及用于版本检查的 GitHub 公共 `package.json`；不会把 API key、Cookie 或用量数据发送给第三方。
 
@@ -39,8 +39,8 @@
 在插件仓库的**父目录**执行：
 
 ```sh
-git clone https://github.com/zhangting0228/dsh-opencode-go-usage.git
-dsh plugin --profile my-profile add ./dsh-opencode-go-usage
+git clone https://github.com/zhangting0228/dsh-opencode-go-hud.git
+dsh plugin --profile my-profile add ./dsh-opencode-go-hud
 dsh --profile my-profile
 ```
 
@@ -187,7 +187,7 @@ v1.7.0 会在读取 DSH 会话列表时按真实 `session.id` 去重；统计聚
 动态加载只存在于当前进程。请确认插件已经加入目标 profile：
 
 ```sh
-dsh plugin --profile my-profile add ./dsh-opencode-go-usage
+dsh plugin --profile my-profile add ./dsh-opencode-go-hud
 dsh --profile my-profile
 ```
 

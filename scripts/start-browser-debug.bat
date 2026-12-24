@@ -1,6 +1,6 @@
 @echo off
 rem ============================================================
-rem  OpenCode Go Usage Panel - Browser debug launcher
+rem  OpenCode Go HUD - Browser debug launcher
 rem
 rem  Starts a Chromium browser with remote debugging port 9222
 rem  using an isolated profile (does not affect your daily browser).

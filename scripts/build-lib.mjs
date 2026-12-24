@@ -14,9 +14,9 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const PACKAGE_NAME = 'dsh-opencode-go-usage'
-const HOST_NAME = 'opencode-go-usage'
-const CLIENT_NAME = 'opencode-go-usage-client'
+const PACKAGE_NAME = 'dsh-opencode-go-hud'
+const HOST_NAME = 'opencode-go-hud'
+const CLIENT_NAME = 'opencode-go-hud-client'
 
 // 去掉开头注释块与 `return {`、末尾收尾 `}`,并把 `apply(ctx[, config]) {` 换成函数声明。
 function stripWrapper(text) {

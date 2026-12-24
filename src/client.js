@@ -1,4 +1,4 @@
-// OpenCode Go 用量面板 — Client 半区
+// OpenCode Go HUD — Client 半区
 //
 // 用法:把本文件内容作为 cordis_define 的 code.client 传入(函数体)。
 // 注册到 shell.overlay:右下角可拖动 FAB 胶囊 + 可拖拽/缩放/最大化的悬浮仪表盘。
@@ -16,7 +16,7 @@ return {
     // ---- 中英字典 ----
     const I18N = {
       zh: {
-        'title': 'OpenCode Go 用量',
+        'title': 'OpenCode Go HUD',
         'view.dsh': 'DSH',
         'view.official': '官方',
         'dsh.loading': 'DSH 会话扫描中(全量读取会话事件,约 10-60 秒)…',
@@ -97,7 +97,7 @@ return {
         'lang.switch': '切换语言',
       },
       en: {
-        'title': 'OpenCode Go Usage',
+        'title': 'OpenCode Go HUD',
         'view.dsh': 'DSH',
         'view.official': 'Official',
         'dsh.loading': 'Scanning DSH sessions (reading all session events, ~10-60s)…',
@@ -595,7 +595,7 @@ return {
             const s = String(v == null ? '' : v)
             return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
           }).join(','))
-          push(['OpenCode Go 用量导出', new Date().toLocaleString()])
+          push(['OpenCode Go HUD 用量导出', new Date().toLocaleString()])
           if (d) {
             const v = vd
             if (v) {
