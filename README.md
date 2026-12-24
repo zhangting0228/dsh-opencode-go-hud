@@ -21,6 +21,8 @@
 >
 > 如果 DeepSeek Harness / OpenCode 上游 API 发生变化导致插件失效，本仓库不会跟进修复。
 
+> **2026-12 适配说明**：此版本在原始 v1.7.1 基础上修复了与 DSH 0.4 的 shell API 兼容问题，并适配新版 OpenCode Console（`/console/org_.../usage/me`）。新版凭据需要填写 `__Host-console_session` Cookie 的 Value 与地址栏中的 `org_...` 组织 ID；旧版 `wrk_...` 配置仍保留兼容。
+
 # OpenCode Go 用量面板
 
 一个用于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的 DSH 插件。它在桌面右下角提供可拖动、可缩放的悬浮面板，用于查看 OpenCode Go 的账户级用量、配额和 DSH 会话分析。
@@ -31,7 +33,7 @@
 
 ## 功能
 
-- 官方账户级用量：读取官网 `usage.list`，使用官方逐请求费用，支持跨设备数据。凭据通过本地配置提供。
+- 官方账户级用量：读取官网新版 Console `/api/usage` 聚合接口，支持跨设备；旧版 `usage.list` 仍兼容。凭据通过本地配置提供。
 - DSH 会话分析：按 DSH 会话、模型和日期统计 OpenCode Go 用量。
 - 配额监控：显示滚动 5 小时、周、月配额、重置时间和消耗速度预测。
 - 多 key 配额池：自动发现 `.credentials.yaml` 中的 `OPENCODE_GO_KEY_*`，支持切换和限流状态提示。
@@ -75,10 +77,10 @@ DSH 重启后动态定义会消失；长期使用请使用 Bundle 模式。
 
 安装完成后，右下角会出现 OpenCode Go FAB。官方视图采用一次性手动凭据配置：
 
-1. 在普通浏览器中打开 `opencode.ai` 的 usage 页面并确认已登录。
+1. 在普通浏览器中打开 OpenCode Console 的 Usage 页面（形如 `https://opencode.ai/console/org_.../usage/me`）并确认已登录。
 2. 按 `F12`（或 `Ctrl+Shift+I`）打开开发者工具；进入 **Application/应用 → Storage/存储 → Cookies → https://opencode.ai**。
-3. 在 Cookie 列表中找到名称为 `auth` 的行，只复制 **Value/值** 一栏。不要复制 Cookie 名称、`auth=` 前缀、整条 `Cookie:` 请求头，也不要带引号或空格。
-4. 回到 usage 页面地址栏，找到形如 `https://opencode.ai/workspace/wrk_123/usage` 的地址，只复制其中的 `wrk_123` 作为 `workspaceId`。
+3. 在 Cookie 列表中找到名称为 `__Host-console_session` 的行（部分环境为 `console_session`），只复制 **Value/值** 一栏。不要复制 Cookie 名称、`console_session=` 前缀、整条 `Cookie:` 请求头，也不要带引号或空格。
+4. 回到 Usage 页面地址栏，复制形如 `org_01MAHSRM6R3KHD7DC4A5FE0BAN` 的组织 ID（`org_` 开头）作为 `workspaceId`。
 5. 将两项分别填入面板的两个输入框，点击“保存并刷新”。看到“已保存,刷新中…”后等待官方视图更新。
 
 如果浏览器的 Application/应用标签没有显示，点击开发者工具顶部的 `>>` 更多标签；也可以使用 Firefox 的“存储/Storage”面板完成相同操作。
@@ -87,8 +89,8 @@ DSH 重启后动态定义会消失；长期使用请使用 Bundle 模式。
 
 手动填写：
 
-- `authCookie`：`auth` Cookie 的 Value/值，不能包含 `auth=` 前缀或整条 Cookie header。
-- `workspaceId`：usage URL 中的 `wrk_xxx`，只填写 `wrk_` 开头的 ID。
+- `authCookie`：新版为 `__Host-console_session` Cookie 的 Value/值；旧版 `wrk_...` 配置使用 `auth` Cookie 的值。直接粘贴带 Cookie 名的值也会自动提取。
+- `workspaceId`：新版为 URL 中的 `org_xxx` 组织 ID；旧版为 URL 中的 `wrk_xxx`。
 
 配置保存在本机：
 
@@ -102,12 +104,12 @@ DSH 重启后动态定义会消失；长期使用请使用 Bundle 模式。
 
 | 区域 | 说明 |
 | --- | --- |
-| 官方视图 | 账户级官方明细，金额来自官方 `usage.list` |
+| 官方视图 | 账户级官方聚合用量，金额来自新版 Console `/api/usage`（旧版兼容 `usage.list`） |
 | DSH 视图 | 当前 DSH 会话的模型、金额、趋势和最近会话 |
 | 配额区 | 滚动、周、月配额及重置倒计时 |
 | 模型排行 | 按费用排序，点击模型行查看 token 和费用分项 |
 | 花费趋势 | 查看最近 7、14 或 30 天的每日费用 |
-| 最近会话 | 显示 DSH 会话标题、更新时间和官方回填金额 |
+| 最近会话 | 显示 DSH 会话标题、更新时间和金额（新版控制台按本地估算） |
 
 常用操作：
 
@@ -173,16 +175,16 @@ v1.7.0 会在读取 DSH 会话列表时按真实 `session.id` 去重；统计聚
 
 ### 当前已知限制
 
-- 官方主流程不再自动启动浏览器或探测 CDP 端口，首次使用需要手动填写 `authCookie` 和 `workspaceId`。这样可以避开已有 Edge 进程合并、固定端口失效和受限 shell 写盘问题。
+- 官方主流程不再自动启动浏览器或探测 CDP 端口，首次使用需要手动填写 Console Cookie（`__Host-console_session`）值和组织 ID（`org_...`）。这样可以避开已有 Edge 进程合并、固定端口失效和受限 shell 写盘问题。
 - DSH 首次扫描需要读取会话事件，通常需要 10-60 秒；扫描完成前 DSH 视图会显示扫描中，不会用 0 数据误导。
-- 官方 `usage.list` 是官网内部接口，依赖其分页和响应格式；插件对响应做结构校验，格式变化时会明确显示错误，但无法保证上游接口永久稳定。
+- 新版 Console `/console/api/usage/*` 是官网内部接口，依赖其鉴权与响应格式；新版仅提供每日 × 模型聚合，插件无法再按逐请求时间回填 DSH 会话，官方视图中的最近会话金额使用本地估算。
 - `scripts/verify-cdp.mjs` 仍可用于排查本机 CDP，但它不是面板主流程，也不会自动把凭据写入插件配置。
 
 ## 故障排查
 
 ### 官方视图显示 `NEED_CONFIG`
 
-这表示本机还没有官方凭据配置。请在普通浏览器中打开 `opencode.ai` 的 usage 页面，复制 `auth` Cookie 和地址栏中的 `workspaceId`，填入官方视图后点击“保存并刷新”。
+这表示本机还没有官方凭据配置。请在普通浏览器中打开 OpenCode Console 的 Usage 页面，复制 `__Host-console_session` Cookie 的 Value 和地址栏中的 `org_...` 组织 ID，填入官方视图后点击“保存并刷新”。
 
 主流程不会自动探测或启动调试浏览器，因此不会受已有 Edge 进程合并和调试端口失效影响。
 

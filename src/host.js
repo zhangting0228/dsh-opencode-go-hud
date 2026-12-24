@@ -14,11 +14,34 @@ return {
   apply(ctx, config) {
     const shell = ctx.get('shell')
     const subprocess = ctx.get('subprocess')
-    const runner = (subprocess && typeof subprocess.run === 'function') ? subprocess : shell
+    // 旧版 DSH 的 shell/subprocess 提供 resolve + run;当前 DSH 0.4 的 shell
+    // 改为 resolve + execute(spec) → handle.result()。两种形态都在此适配,
+    // 让后续调用继续只依赖「返回 { exitCode, stdout, stderr }」的小接口。
+    const legacyRunner = (subprocess && typeof subprocess.run === 'function')
+      ? subprocess
+      : (shell && typeof shell.run === 'function' ? shell : undefined)
+    const currentShell = (shell && typeof shell.resolve === 'function' && typeof shell.execute === 'function')
+      ? shell
+      : undefined
     const sq = ctx.get('sessionQuery')
-    if (runner === undefined || sq === undefined) return
-    const resolveCommand = (spec) => runner && typeof runner.resolve === 'function' ? runner.resolve(spec) : spec
-    const runCommand = (spec) => runner.run(spec)
+    if ((legacyRunner === undefined && currentShell === undefined) || sq === undefined) return
+    const resolveCommand = (spec) => legacyRunner && typeof legacyRunner.resolve === 'function' ? legacyRunner.resolve(spec) : spec
+    const runCommand = (spec) => {
+      if (legacyRunner) return legacyRunner.run(spec)
+      return (async () => {
+        const resolved = currentShell.resolve({ ...spec, onExpiry: 'kill' })
+        const handle = await currentShell.execute(resolved)
+        const result = await handle.result()
+        return {
+          exitCode: result.exitCode,
+          stdout: result.stdout,
+          stderr: result.stderr,
+          signal: result.signal,
+          timedOut: result.timedOut,
+          aborted: result.aborted,
+        }
+      })()
+    }
 
     // 与 package.json version 同步(build-lib 回归门禁校验,防漂移)
     const VERSION = '1.7.1'
@@ -197,6 +220,9 @@ return {
       if (officialRows && officialRows.length && out.length) {
         const byModel = new Map()
         for (const o of officialRows) {
+          // 新版控制台的官方数据是「每日 × 模型」聚合桶,没有逐请求时间戳,
+          // 不能按 ±60s 回填到 DSH 单条请求;DSH 行保留本地估算价。
+          if (!o || o.aggregate) continue
           const arr = byModel.get(o.model) || (byModel.set(o.model, []) && byModel.get(o.model))
           arr.push(o)
         }
@@ -548,6 +574,146 @@ return {
     ].join('\n')
     const OFFICIAL_PAYLOAD = utf8B64(OFFICIAL_SCRIPT)
 
+    // --- 新版 OpenCode Console 官方用量(/console/api/usage/*) ---
+    // 2026-12 起官网 usage 页面迁到 /console/org_.../usage/me,需要
+    // __Host-console_session Cookie(同值兼容 console_session)与 x-org-id 请求头。
+    // /summary 给账户总额,/days-by-model 给每日每模型聚合(无逐请求明细)。
+    // 输出仍沿用 records/summary 结构,由宿主映射成官方视图与缓存。
+    const CONSOLE_SCRIPT = [
+      'import json, os, re, time, urllib.request, urllib.parse, urllib.error',
+      'HOME = os.environ.get("USERPROFILE") or os.environ.get("HOME") or os.path.expanduser("~")',
+      'CFG = os.path.join(HOME, ".config", "dsh-opencode-go-usage.json")',
+      'DISK = os.path.join(HOME, ".config", "dsh-opencode-go-usage-official.json")',
+      'BASE = (os.environ.get("OCGO_CONSOLE_BASE") or "https://opencode.ai").rstrip("/")',
+      'UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36"',
+      'out = {"ok": False, "error": None, "records": [], "truncated": False, "skippedPages": 0, "autoExtracted": False, "browser": None, "schema": 2, "source": "console"}',
+      'def valid_record(r):',
+      '    return isinstance(r, dict) and isinstance(r.get("ts"), str) and bool(r.get("ts")) and isinstance(r.get("model"), str) and bool(r.get("model")) and isinstance(r.get("cost"), int) and r.get("cost") >= 0',
+      'def load_disk_cache():',
+      '    try:',
+      '        with open(DISK, encoding="utf-8") as f: d = json.load(f)',
+      '        if isinstance(d, dict) and d.get("schema") == 2 and d.get("source") == "console" and d.get("at") and isinstance(d.get("records"), list) and all(valid_record(r) for r in d["records"]): return d',
+      '    except Exception:',
+      '        pass',
+      '    return None',
+      'def save_disk_cache(records, summary, org):',
+      '    try:',
+      '        os.makedirs(os.path.dirname(DISK), exist_ok=True)',
+      '        tmp = DISK + ".tmp-" + str(os.getpid())',
+      '        with open(tmp, "w", encoding="utf-8") as f:',
+      '            json.dump({"schema": 2, "source": "console", "org": org, "at": int(time.time() * 1000), "records": records, "summary": summary}, f, ensure_ascii=False)',
+      '            f.flush(); os.fsync(f.fileno())',
+      '        try: os.chmod(tmp, 0o600)',
+      '        except Exception: pass',
+      '        os.replace(tmp, DISK)',
+      '    except Exception:',
+      '        pass',
+      'def as_int(v):',
+      '    if isinstance(v, bool): return int(v)',
+      '    if isinstance(v, int): return int(v)',
+      '    if isinstance(v, float): return int(v)',
+      '    if isinstance(v, str):',
+      '        s = v.strip()',
+      '        if s:',
+      '            try: return int(s)',
+      '            except Exception:',
+      '                try: return int(float(s))',
+      '                except Exception: pass',
+      '    return 0',
+      'CK = ""',
+      'ORG = ""',
+      'cfg = None',
+      'try:',
+      '    with open(CFG, encoding="utf-8-sig") as fh: cfg = json.load(fh)',
+      'except Exception:',
+      '    cfg = None',
+      'if cfg:',
+      '    CK = str(cfg.get("authCookie") or "").strip()',
+      '    ORG = str(cfg.get("workspaceId") or cfg.get("orgId") or "").strip()',
+      'if CK.startswith("__Host-console_session="): CK = CK.split("=", 1)[1].strip()',
+      'elif CK.startswith("console_session="): CK = CK.split("=", 1)[1].strip()',
+      '# 仅当仍是同一组织的 15 分钟内缓存才复用;旧版 usage.list 缓存不混用',
+      'if not os.environ.get("OCGO_FORCE") and not os.environ.get("OCGO_LAST_TS"):',
+      '    _d = load_disk_cache()',
+      '    if _d and _d.get("org") == ORG and int(time.time() * 1000) - int(_d.get("at") or 0) < 15 * 60 * 1000:',
+      '        out["records"] = _d["records"]',
+      '        out["summary"] = _d.get("summary")',
+      '        out["ok"] = True',
+      '        out["diskCached"] = True',
+      '        out["diskAt"] = _d["at"]',
+      '        print(json.dumps(out))',
+      '        raise SystemExit',
+      'if not CK or not re.match(r"^org_[A-Za-z0-9]+$", ORG):',
+      '    out["error"] = "NEED_CONFIG"',
+      '    print(json.dumps(out))',
+      '    raise SystemExit',
+      'def fetch_json(path, params):',
+      '    url = BASE + "/console/api/usage" + path',
+      '    if params: url += "?" + urllib.parse.urlencode(params)',
+      '    headers = {',
+      '        "Cookie": "__Host-console_session=" + CK + "; console_session=" + CK,',
+      '        "x-org-id": ORG,',
+      '        "Accept": "application/json",',
+      '        "Origin": "https://opencode.ai",',
+      '        "Referer": "https://opencode.ai/console/%s/usage/me" % ORG,',
+      '        "User-Agent": UA,',
+      '    }',
+      '    req = urllib.request.Request(url, headers=headers)',
+      '    last = None',
+      '    for attempt in range(2):',
+      '        try:',
+      '            with urllib.request.urlopen(req, timeout=25) as r:',
+      '                return json.loads(r.read().decode("utf-8", "replace"))',
+      '        except urllib.error.HTTPError as e:',
+      '            body = ""',
+      '            try: body = e.read().decode("utf-8", "replace")[:200]',
+      '            except Exception: pass',
+      '            if e.code in (401, 403):',
+      '                raise RuntimeError(("AUTH_EXPIRED" if e.code == 401 else "FORBIDDEN") + (" " + body if body else ""))',
+      '            last = "HTTP_%d %s" % (e.code, body)',
+      '            if e.code < 500 and e.code != 429: break',
+      '        except Exception as e:',
+      '            last = str(e)',
+      '        if attempt == 0: time.sleep(0.8)',
+      '    raise RuntimeError(last or "console fetch failed")',
+      'try:',
+      '    params = {"range": "all", "includeLegacyKeys": "true"}',
+      '    summary = fetch_json("/summary", params)',
+      '    daily = fetch_json("/days-by-model", params)',
+      '    if isinstance(daily, dict):',
+      '        if isinstance(daily.get("items"), list): daily = daily["items"]',
+      '        elif isinstance(daily.get("days"), list): daily = daily["days"]',
+      '        else: daily = []',
+      '    if not isinstance(daily, list): raise RuntimeError("invalid days-by-model response")',
+      '    if not isinstance(summary, dict): summary = {}',
+      '    records = []',
+      '    for row in daily:',
+      '        if not isinstance(row, dict): continue',
+      '        day = str(row.get("day") or row.get("date") or "").strip()[:10]',
+      '        model = row.get("model") or row.get("modelId") or row.get("modelID") or row.get("model_id")',
+      '        if len(day) != 10 or not model: continue',
+      '        toks = row.get("tokens") if isinstance(row.get("tokens"), dict) else {}',
+      '        ti = as_int(toks.get("input", row.get("inputTokens")))',
+      '        to = as_int(toks.get("output", row.get("outputTokens")))',
+      '        cr = as_int(toks.get("cached", row.get("cacheReadTokens")))',
+      '        cost = as_int(row.get("costMicroCents", row.get("cost")))',
+      '        reqs = as_int(row.get("requests", row.get("totalRequests", row.get("requestCount"))))',
+      '        records.append({"ts": day + "T12:00:00", "model": str(model), "ti": ti, "to": to, "rt": 0, "cr": cr, "requests": reqs, "cost": max(0, cost), "aggregate": True})',
+      '    out["records"] = records',
+      '    out["summary"] = summary',
+      '    out["dailyRowCount"] = len(daily)',
+      '    out["ok"] = True',
+      '    save_disk_cache(records, summary, ORG)',
+      'except Exception as e:',
+      '    msg = str(e)',
+      '    if msg.startswith("AUTH_EXPIRED") or msg.startswith("FORBIDDEN"):',
+      '        out["error"] = msg.split(" ", 1)[0]',
+      '    else:',
+      '        out["error"] = msg[:300]',
+      'print(json.dumps(out))',
+    ].join('\n')
+    const CONSOLE_PAYLOAD = utf8B64(CONSOLE_SCRIPT)
+
     // --- 数据源 4:官方配额(多 key:key 池逐 key 抓取;单 key 双通道容错) ---
     // OCGO_KEYS_JSON(可选)= base64(JSON [{"name","key","active"}]);缺省回退
     // auth.json 单 key(兼容动态沙箱/无 yaml 环境)。输出 {ok, keys:[{name,
@@ -716,8 +882,12 @@ return {
     function buildView(rows) {
       const todayKey = dayKey(Date.now())
       const monthPrefix = todayKey.slice(0, 7)
+      const reqCount = (r) => {
+        const n = Number(r.requests)
+        return Number.isFinite(n) && n >= 0 ? n : 1
+      }
       const agg = (rs) => {
-        const a = { requests: rs.length, tokens_input: 0, tokens_output: 0, tokens_reasoning: 0, tokens_cache_read: 0, tokens_cache_write: 0, cost_est: 0, cost_known: 0 }
+        const a = { requests: rs.reduce((n, r) => n + reqCount(r), 0), tokens_input: 0, tokens_output: 0, tokens_reasoning: 0, tokens_cache_read: 0, tokens_cache_write: 0, cost_est: 0, cost_known: 0 }
         for (const r of rs) {
           a.tokens_input += r.inputTokens
           a.tokens_output += r.outputTokens
@@ -737,7 +907,7 @@ return {
       for (const r of rows) {
         const key = normModel(r.model)
         const m = byModel[key] || (byModel[key] = { model: key, requests: 0, cost_est: 0, cost_in: null, cost_out: null, cost_cr: null, cost_cw: null, tokens_in: 0, tokens_out: 0, tokens_cr: 0, tokens_cw: 0, providers: {} })
-        m.requests++
+        m.requests += reqCount(r)
         m.tokens_in += r.inputTokens
         m.tokens_out += r.outputTokens
         m.tokens_cr += r.cacheReadTokens
@@ -753,12 +923,12 @@ return {
           m.cost_cw = (m.cost_cw || 0) + sp.cw
         }
         const pv = byProvider[r.provider || 'unknown'] || (byProvider[r.provider || 'unknown'] = { provider: r.provider || 'unknown', requests: 0, cost_est: 0 })
-        pv.requests++
+        pv.requests += reqCount(r)
         if (c != null) pv.cost_est += c
         const dk = dayKey(r.time)
         const dd = byDay[dk] || (byDay[dk] = { cost_est: 0, requests: 0 })
         dd.cost_est += c != null ? c : 0
-        dd.requests++
+        dd.requests += reqCount(r)
         const s = bySession[r.id] || (bySession[r.id] = { id: r.id, title: r.title || null, cost_est: 0, updated: r.time, tokens: 0 })
         if (!s.title && r.title) s.title = r.title
         s.cost_est += c != null ? c : 0
@@ -797,21 +967,46 @@ return {
       if (!parsed || parsed.ok !== true || !Array.isArray(parsed.records) || !parsed.records.every(officialRecordValid)) {
         throw new Error('官方数据格式异常')
       }
-      const rows = parsed.records.map((r, i) => ({
-        id: 'of-' + i,
-        title: null,
-        model: r.model,
-        provider: 'official',
-        time: Date.parse(r.ts) || 0,
-        inputTokens: r.ti || 0,
-        outputTokens: r.to || 0,
-        reasoningTokens: r.rt || 0,
-        cacheReadTokens: r.cr || 0,
-        cacheWriteTokens: 0,
-        // usage.list 的 cost 单位为 1e-8 美元(实测与官网账单吻合)
-        costOfficial: (r.cost || 0) / 1e8,
-      }))
-      return { ok: true, vd: buildView(rows), rows, truncated: !!parsed.truncated, records: rows.length, autoExtracted: !!parsed.autoExtracted, browser: parsed.browser || null }
+      const rows = parsed.records.map((r, i) => {
+        const reqs = Number(r.requests)
+        return {
+          id: 'of-' + i,
+          title: null,
+          model: r.model,
+          provider: 'official',
+          time: Date.parse(r.ts) || 0,
+          inputTokens: Number(r.ti) || 0,
+          outputTokens: Number(r.to) || 0,
+          reasoningTokens: Number(r.rt) || 0,
+          cacheReadTokens: Number(r.cr) || 0,
+          cacheWriteTokens: Number(r.cw) || 0,
+          requests: Number.isFinite(reqs) && reqs >= 0 ? reqs : 1,
+          aggregate: !!r.aggregate || r.requests !== undefined,
+          // 官方 cost 单位为 1e-8 美元(旧 usage.list.cost 与 Console costMicroCents 同口径)
+          costOfficial: (r.cost || 0) / 1e8,
+        }
+      })
+      const vd = buildView(rows)
+      const hasAggregate = rows.some((r) => r.aggregate)
+      if (hasAggregate) vd.recent = []
+      if (parsed.summary && typeof parsed.summary === 'object') {
+        const s = parsed.summary
+        const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
+        const pick = (a, b) => s[a] != null ? s[a] : s[b]
+        if (pick('totalRequests', 'total_requests') != null) {
+          vd.total = {
+            requests: num(pick('totalRequests', 'total_requests')),
+            tokens_input: num(pick('totalInputTokens', 'total_input_tokens')),
+            tokens_output: num(pick('totalOutputTokens', 'total_output_tokens')),
+            tokens_reasoning: 0,
+            tokens_cache_read: num(pick('totalCacheReadTokens', 'total_cache_read_tokens')),
+            tokens_cache_write: num(pick('totalCacheWrite5mTokens', 'total_cache_write5m_tokens')) + num(pick('totalCacheWrite1hTokens', 'total_cache_write1h_tokens')),
+            cost_est: r4(num(pick('totalCostMicroCents', 'total_cost_micro_cents')) / 1e8),
+            cost_known: rows.length,
+          }
+        }
+      }
+      return { ok: true, vd, rows, truncated: !!parsed.truncated, records: rows.length, autoExtracted: !!parsed.autoExtracted, browser: parsed.browser || null, source: parsed.source || 'usage.list' }
     }
     function readOfficialDisk() {
       const p = officialDiskPath()
@@ -860,9 +1055,25 @@ return {
       return best.raw
     }
 
+    function readOfficialConfig() {
+      try {
+        if (typeof _ocgoReadFileSync !== 'function' || typeof _ocgoExistsSync !== 'function' || typeof _ocgoJoin !== 'function' || typeof _ocgoHomedir !== 'function') return null
+        const p = _ocgoJoin(_ocgoHomedir(), '.config', 'dsh-opencode-go-usage.json')
+        if (!_ocgoExistsSync(p)) return null
+        const raw = String(_ocgoReadFileSync(p, 'utf8') || '').replace(/^\uFEFF+/, '')
+        const parsed = JSON.parse(raw)
+        return parsed && typeof parsed === 'object' ? parsed : null
+      } catch (e) {
+        return null
+      }
+    }
+
     // 运行官方抓取 python(envs: [['KEY','VALUE'],...] 注入环境变量)
     async function runOfficial(envs) {
-      const cmd = buildPythonCmd(OFFICIAL_PAYLOAD, envs)
+      const cfg = readOfficialConfig()
+      const org = cfg && typeof cfg.workspaceId === 'string' ? cfg.workspaceId.trim() : ''
+      const isConsoleOrg = /^org_[A-Za-z0-9]+$/.test(org)
+      const cmd = buildPythonCmd(isConsoleOrg ? CONSOLE_PAYLOAD : OFFICIAL_PAYLOAD, envs)
       const spec = resolveCommand({ command: cmd, timeoutMs: 240000, stdoutMaxBytes: 64 * 1024 * 1024 })
       const result = await runCommand(spec)
       const stderrText = String(typeof result.stderr === 'string' ? result.stderr : (result.stderr && result.stderr.text != null ? result.stderr.text : '')).slice(0, 200)
@@ -1003,10 +1214,14 @@ return {
     // 最小 Python 写入器,避免客户端必须依赖 webServer 路由。
     async function saveOfficialConfig(payload) {
       try {
-        const authCookie = payload && typeof payload.authCookie === 'string' ? payload.authCookie.trim() : ''
+        const rawAuth = payload && typeof payload.authCookie === 'string' ? payload.authCookie.trim() : ''
+        // 用户可能复制了浏览器 DevTools 里的整行 "name=value" 甚至含分号的 Cookie 串;
+        // 统一提取值。旧版 Cookie 名 auth,新版控制台为 __Host-console_session。
+        const cookieMatch = rawAuth.match(/(?:^|;\s*)(?:__Host-console_session|console_session|auth)=([^;]+)/)
+        const authCookie = (cookieMatch ? cookieMatch[1] : rawAuth).trim().replace(/^["']|["']$/g, '')
         const workspaceId = payload && typeof payload.workspaceId === 'string' ? payload.workspaceId.trim() : ''
-        if (!authCookie || !workspaceId) return { ok: false, error: '需要 authCookie 和 workspaceId' }
-        if (!/^wrk_[A-Za-z0-9]+$/.test(workspaceId)) return { ok: false, error: 'workspaceId 格式应为 wrk_xxx' }
+        if (!authCookie || !workspaceId) return { ok: false, error: '需要 Console Cookie 和 orgId（旧版为 auth Cookie 和 workspaceId）' }
+        if (!/^(?:org_|wrk_)[A-Za-z0-9]+$/.test(workspaceId)) return { ok: false, error: '组织 ID 格式应为 org_xxx（旧版 workspaceId 为 wrk_xxx）' }
         const data = { authCookie, workspaceId }
         if (typeof _ocgoWriteFileSync === 'function' && typeof _ocgoJoin === 'function' && typeof _ocgoHomedir === 'function' && typeof _ocgoMkdirSync === 'function') {
           const cfgDir = _ocgoJoin(_ocgoHomedir(), '.config')
@@ -1067,7 +1282,8 @@ return {
       for (const r of dshRows) {
         const s = bySession.get(r.id) || (bySession.set(r.id, { id: r.id, title: null, cost: 0, updated: r.time }), bySession.get(r.id))
         if (!s.title && r.title) s.title = r.title
-        if (r.costOfficial != null) s.cost += r.costOfficial
+        const c = r.costOfficial != null ? r.costOfficial : costOf(r)
+        if (c != null) s.cost += c
         if (r.time > s.updated) s.updated = r.time
       }
       offData.vd.recent = Array.from(bySession.values())
@@ -1227,7 +1443,7 @@ return {
             }
             const cfg = JSON.parse(body || '{}')
             if (!cfg || typeof cfg.authCookie !== 'string' || !cfg.authCookie || typeof cfg.workspaceId !== 'string' || !cfg.workspaceId) {
-              throw new Error('需要 authCookie 和 workspaceId')
+              throw new Error('需要 Console Cookie 和 orgId')
             }
             const r = await saveOfficialConfig(cfg)
             res.writeHead(r.ok ? 200 : 400, jsonHeaders)

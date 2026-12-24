@@ -637,7 +637,28 @@ test('配置保存拒绝错误的 workspaceId 格式', async () => {
   m.apply(env.ctx)
   const result = await env.handlers.get('ocgo-usage:config')({ authCookie: 'Fe26.2-fake', workspaceId: 'not-a-workspace' })
   assert.equal(result.ok, false)
-  assert.equal(result.error, 'workspaceId 格式应为 wrk_xxx')
+  assert.equal(result.error, '组织 ID 格式应为 org_xxx（旧版 workspaceId 为 wrk_xxx）')
+})
+
+test('配置保存接受新版控制台 org_ 组织 ID 并解析 __Host-console_session 名称前缀', async () => {
+  const cfgPath = join(FAKE_HOME, '.config', 'dsh-opencode-go-usage.json')
+  const previous = existsSync(cfgPath) ? readFileSync(cfgPath, 'utf8') : null
+  try {
+  const env = makeHostEnv({ dynamic: true, sessions: [], webServerEnabled: false })
+  const m = await import(HOST_URL)
+  m.apply(env.ctx)
+  const result = await env.handlers.get('ocgo-usage:config')({
+    authCookie: '__Host-console_session=console-session-value',
+    workspaceId: 'org_01MAHSRM6R3KHD7DC4A5FE0BAN',
+  })
+  assert.equal(result.ok, true)
+  const saved = JSON.parse(readFileSync(join(FAKE_HOME, '.config', 'dsh-opencode-go-usage.json'), 'utf8'))
+  assert.equal(saved.authCookie, 'console-session-value')
+  assert.equal(saved.workspaceId, 'org_01MAHSRM6R3KHD7DC4A5FE0BAN')
+  } finally {
+    if (previous === null) rmSync(cfgPath, { force: true })
+    else writeFileSync(cfgPath, previous, 'utf8')
+  }
 })
 
 test('配置端点拒绝过大请求体', async () => {
@@ -817,4 +838,47 @@ test('host 源码包含官方 usage.list 抓取(配置/cookie/1e8 换算)', () =
   assert.ok(src.includes('officialRecordValid'), 'Host 应校验官方记录结构')
   assert.ok(src.includes('chmod'), '本地敏感文件应尝试收紧权限')
   assert.ok(src.includes('Get-Command py'), 'Windows 应支持 Python Launcher 探测')
+})
+
+test('新版 org_ 控制台:官方聚合桶按 requests 计数并用 summary 补全总额', async () => {
+  const cfgPath = join(FAKE_HOME, '.config', 'dsh-opencode-go-usage.json')
+  const previous = existsSync(cfgPath) ? readFileSync(cfgPath, 'utf8') : null
+  mkdirSync(join(FAKE_HOME, '.config'), { recursive: true })
+  writeFileSync(cfgPath, JSON.stringify({ authCookie: 'console-session-value', workspaceId: 'org_01MAHSRM6R3KHD7DC4A5FE0BAN' }), 'utf8')
+  try {
+    const officialResult = {
+      ok: true,
+      source: 'console',
+      truncated: false,
+      summary: {
+        totalRequests: '7', totalInputTokens: '1200', totalOutputTokens: '300',
+        totalCacheReadTokens: '450', totalCacheWrite5mTokens: '10', totalCacheWrite1hTokens: '5',
+        totalCostMicroCents: '12345678',
+      },
+      records: [
+        { ts: '2026-12-23T12:00:00', model: 'deepseek-v4-flash', requests: 4, ti: 600, to: 150, rt: 0, cr: 300, cw: 0, cost: 5000000, aggregate: true },
+        { ts: '2026-12-22T12:00:00', model: 'gpt-5.6-luna', requests: 3, ti: 600, to: 150, rt: 0, cr: 150, cw: 0, cost: 7345678, aggregate: true },
+      ],
+    }
+    const env = makeHostEnv({ dynamic: true, sessions: [], officialResult })
+    const m = await import(HOST_URL)
+    m.apply(env.ctx)
+    const result = await env.handlers.get('ocgo-usage:retry')(null)
+    assert.equal(result.ok, true)
+    assert.equal(result.official.ok, true)
+    assert.equal(result.official.source, 'console')
+    assert.equal(result.official.vd.total.requests, 7, '请求数应累加聚合桶 requests 而非桶数量')
+    assert.equal(result.official.vd.total.cost_est, 0.1235)
+    assert.equal(result.official.vd.total.tokens_input, 1200)
+    assert.equal(result.official.vd.total.tokens_output, 300)
+    assert.equal(result.official.vd.total.tokens_cache_read, 450)
+    assert.equal(result.official.vd.total.tokens_cache_write, 15)
+    const flash = result.official.vd.by_model.find((x) => x.model === 'deepseek-v4-flash')
+    assert.equal(flash.requests, 4)
+    assert.equal(flash.cost_est, 0.05)
+    assert.equal(result.official.vd.recent.length, 0, '聚合桶不应伪装成最近会话')
+  } finally {
+    if (previous === null) rmSync(cfgPath, { force: true })
+    else writeFileSync(cfgPath, previous, 'utf8')
+  }
 })
