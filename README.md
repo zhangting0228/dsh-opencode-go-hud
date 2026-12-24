@@ -10,7 +10,8 @@
   <img src="https://img.shields.io/badge/tests-27%20passing-22c3a6" alt="测试：27 通过" />
   <img src="https://img.shields.io/badge/maintenance-discontinued-ff9f1c" alt="维护状态：无限期停更" />
 </p>
-> **2026-12 适配说明**：此版本在原始 v1.7.1 基础上修复了与 DSH 0.4 的 shell API 兼容问题，并适配新版 OpenCode Console（`/console/org_.../usage/me`）。新版凭据需要填写 `__Host-console_session` Cookie 的 Value 与地址栏中的 `org_...` 组织 ID；旧版 `wrk_...` 配置仍保留兼容。
+
+>  **2026-12 适配说明**：此版本在原始 v1.7.1 基础上修复了与 DSH 0.4 的 shell API 兼容问题，并适配新版 OpenCode Console（`/console/org_.../usage/me`）。新版凭据需要填写 `__Host-console_session` Cookie 的 Value 与地址栏中的 `org_...` 组织 ID；旧版 `wrk_...` 配置仍保留兼容。
 
 # OpenCode Go 用量面板
 
