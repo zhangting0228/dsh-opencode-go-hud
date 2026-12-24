@@ -10,17 +10,6 @@
   <img src="https://img.shields.io/badge/tests-27%20passing-22c3a6" alt="测试：27 通过" />
   <img src="https://img.shields.io/badge/maintenance-discontinued-ff9f1c" alt="维护状态：无限期停更" />
 </p>
-
-> [!WARNING]
-> # 🛑 项目无限期停更 (Unmaintained)
->
-> 本项目自 **2026-09-01** 起**无限期停止维护**，不再接收新功能、修复或 issue 反馈。
-> 仓库将保持公开、代码与历史提交原样保留，任何人可自由 fork 或继续使用（MIT 许可）。
->
-> 请勿提交 issue 或 PR —— 它们不会被处理。
->
-> 如果 DeepSeek Harness / OpenCode 上游 API 发生变化导致插件失效，本仓库不会跟进修复。
-
 > **2026-12 适配说明**：此版本在原始 v1.7.1 基础上修复了与 DSH 0.4 的 shell API 兼容问题，并适配新版 OpenCode Console（`/console/org_.../usage/me`）。新版凭据需要填写 `__Host-console_session` Cookie 的 Value 与地址栏中的 `org_...` 组织 ID；旧版 `wrk_...` 配置仍保留兼容。
 
 # OpenCode Go 用量面板
