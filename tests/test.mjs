@@ -15,7 +15,9 @@ import { readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createContext, runInContext } from 'node:vm'
+import { createContext, runInContext, runInNewContext } from 'node:vm'
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const HOST_URL = pathToFileURL(join(root, 'lib', 'index.js'))
@@ -882,4 +884,69 @@ test('新版 org_ 控制台:官方聚合桶按 requests 计数并用 summary 补
     if (previous === null) rmSync(cfgPath, { force: true })
     else writeFileSync(cfgPath, previous, 'utf8')
   }
+})
+
+test('官方抓取优先使用 Console CLI OAuth，不用已过期的配置 Cookie', async (t) => {
+  const src = readFileSync(join(root, 'src', 'host.js'), 'utf8')
+  const match = /const CONSOLE_SCRIPT = (\[[\s\S]*?\])\.join\('\\n'\)/.exec(src)
+  assert.ok(match, '应能从 host 源码中取出 Console 抓取脚本')
+  const script = runInNewContext('(' + match[1] + ')', {}).join('\n')
+  assert.ok(script.includes('_console_cli_oauth'), 'Console 脚本应读取 Console CLI OAuth 凭据')
+  assert.ok(script.includes('_ipv4_first'), 'Console 脚本应优先使用 IPv4')
+
+  const home = mkdtempSync(join(tmpdir(), 'ocgo-oauth-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const org = 'org_01TESTCLIOAUTH0000000000'
+  mkdirSync(join(home, '.config'), { recursive: true })
+  writeFileSync(join(home, '.config', 'dsh-opencode-go-usage.json'), JSON.stringify({ authCookie: 'expired-config-cookie', workspaceId: org }), 'utf8')
+  mkdirSync(join(home, '.local', 'share', 'opencode-console'), { recursive: true })
+  writeFileSync(join(home, '.local', 'share', 'opencode-console', 'credential.json'), JSON.stringify({
+    type: 'oauth', access: 'st_test_cli_access', refresh: 'rt_test_refresh', expires: Date.now() + 3600 * 1000, orgID: org,
+  }), 'utf8')
+
+  const seen = []
+  const server = createServer((req, res) => {
+    seen.push({ cookie: req.headers.cookie || '', org: req.headers['x-org-id'] || '' })
+    res.setHeader('content-type', 'application/json')
+    if (req.url.startsWith('/console/api/usage/summary')) {
+      res.end(JSON.stringify({
+        totalRequests: '1', totalInputTokens: '2', totalOutputTokens: '3', totalCacheReadTokens: '0',
+        totalCacheWrite5mTokens: '0', totalCacheWrite1hTokens: '0', totalCostMicroCents: '123',
+      }))
+    } else if (req.url.startsWith('/console/api/usage/days-by-model')) {
+      res.end(JSON.stringify([{ day: '2026-12-25', model: 'test-model', requests: '1', tokens: { input: '2', output: '3', cached: '0' }, costMicroCents: '123' }]))
+    } else {
+      res.statusCode = 404
+      res.end('{}')
+    }
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  const port = server.address().port
+
+  const child = spawn(process.platform === 'win32' ? 'python' : 'python3', ['-c', script], {
+    env: {
+      ...process.env, HOME: home, USERPROFILE: home, XDG_DATA_HOME: '',
+      OCGO_FORCE: '1', OCGO_CONSOLE_BASE: `http://127.0.0.1:${port}`,
+      NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost',
+      HTTP_PROXY: '', HTTPS_PROXY: '', http_proxy: '', https_proxy: '', ALL_PROXY: '', all_proxy: '',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let stdout = ''
+  let stderr = ''
+  child.stdout.on('data', (chunk) => { stdout += chunk })
+  child.stderr.on('data', (chunk) => { stderr += chunk })
+  const code = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('python console script timeout')) }, 20000)
+    child.on('close', (exitCode) => { clearTimeout(timer); resolve(exitCode) })
+  })
+  assert.equal(code, 0, stderr)
+  const result = JSON.parse(stdout)
+  assert.equal(result.ok, true, result.error || 'OAuth 凭据应抓取成功')
+  assert.equal(result.records.length, 1)
+  assert.equal(seen.length, 2, '应请求 summary 与 days-by-model 两个接口')
+  assert.ok(seen.every((row) => row.cookie.includes('__Host-console_session=st_test_cli_access')), '应使用 Console CLI 的 OAuth access')
+  assert.ok(seen.every((row) => !row.cookie.includes('expired-config-cookie')), '不应继续使用配置里的过期 Cookie')
+  assert.ok(seen.every((row) => row.org === org), '应携带 OAuth 凭据的组织 ID')
 })

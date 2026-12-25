@@ -44,7 +44,7 @@ return {
     }
 
     // 与 package.json version 同步(build-lib 回归门禁校验,防漂移)
-    const VERSION = '1.7.2'
+    const VERSION = '1.7.3'
 
     // --- 更新检查(轻量):启动后异步读 raw GitHub 的 package.json 比对版本,
     // 有新版本时面板提示"git pull 后重启"。不自动改代码;网络失败/受限环境
@@ -580,7 +580,14 @@ return {
     // /summary 给账户总额,/days-by-model 给每日每模型聚合(无逐请求明细)。
     // 输出仍沿用 records/summary 结构,由宿主映射成官方视图与缓存。
     const CONSOLE_SCRIPT = [
-      'import json, os, re, time, urllib.request, urllib.parse, urllib.error',
+      'import json, os, re, socket, time, subprocess, urllib.request, urllib.parse, urllib.error',
+      '# 中文网络环境常出现 IPv6 地址不可达;urllib 默认先试 IPv6 会卡满 25s 超时。优先 IPv4。',
+      '_orig_getaddrinfo = socket.getaddrinfo',
+      'def _ipv4_first(*args, **kwargs):',
+      '    xs = _orig_getaddrinfo(*args, **kwargs)',
+      '    v4 = [x for x in xs if x[0] == socket.AF_INET]',
+      '    return v4 or xs',
+      'socket.getaddrinfo = _ipv4_first',
       'HOME = os.environ.get("USERPROFILE") or os.environ.get("HOME") or os.path.expanduser("~")',
       'CFG = os.path.join(HOME, ".config", "dsh-opencode-go-usage.json")',
       'DISK = os.path.join(HOME, ".config", "dsh-opencode-go-usage-official.json")',
@@ -632,6 +639,43 @@ return {
       '    ORG = str(cfg.get("workspaceId") or cfg.get("orgId") or "").strip()',
       'if CK.startswith("__Host-console_session="): CK = CK.split("=", 1)[1].strip()',
       'elif CK.startswith("console_session="): CK = CK.split("=", 1)[1].strip()',
+      '# Console CLI 的长效 OAuth 登录优先于浏览器 Cookie;access 临近过期时调用 CLI 续期。',
+      'def _console_cli_oauth():',
+      '    cands = []',
+      '    xdg = os.environ.get("XDG_DATA_HOME") or ""',
+      '    if xdg: cands.append(os.path.join(xdg, "opencode-console", "credential.json"))',
+      '    cands.append(os.path.join(HOME, ".local", "share", "opencode-console", "credential.json"))',
+      '    override = os.environ.get("OCGO_CONSOLE_CREDENTIAL") or ""',
+      '    if override: cands.insert(0, override)',
+      '    cred = None',
+      '    cred_path = ""',
+      '    for p in cands:',
+      '        try:',
+      '            with open(p, encoding="utf-8") as fh: c = json.load(fh)',
+      '            if isinstance(c, dict) and c.get("type") == "oauth" and c.get("access"):',
+      '                cred = c; cred_path = p; break',
+      '        except Exception:',
+      '            pass',
+      '    if cred is None: return "", ""',
+      '    acc = str(cred.get("access") or "").strip()',
+      '    now_ms = int(time.time() * 1000)',
+      '    exp = int(cred.get("expires") or 0)',
+      '    if exp <= now_ms + 300000:',
+      '        exe = os.path.join(os.path.dirname(cred_path), "cli", "opencode-console" + (".exe" if os.name == "nt" else ""))',
+      '        if not os.path.isfile(exe): exe = "opencode-console"',
+      '        try:',
+      '            cp = subprocess.run([exe, "token", "--json"], capture_output=True, text=True, timeout=45)',
+      '            if cp.returncode == 0:',
+      '                tok = json.loads(cp.stdout)',
+      '                if tok.get("access_token"): acc = str(tok["access_token"]).strip()',
+      '        except Exception:',
+      '            pass',
+      '    if exp and exp <= now_ms and acc == str(cred.get("access") or "").strip(): return "", ""',
+      '    return acc, str(cred.get("orgID") or "").strip()',
+      'oauth_access, oauth_org = _console_cli_oauth()',
+      'if oauth_access:',
+      '    CK = oauth_access',
+      '    if oauth_org: ORG = oauth_org',
       '# 仅当仍是同一组织的 15 分钟内缓存才复用;旧版 usage.list 缓存不混用',
       'if not os.environ.get("OCGO_FORCE") and not os.environ.get("OCGO_LAST_TS"):',
       '    _d = load_disk_cache()',
@@ -1068,11 +1112,28 @@ return {
       }
     }
 
+    // Console CLI 的 OAuth 登录也能识别为 Console 源;即使没有手动填写 org ID。
+    function readConsoleOAuthIdentity() {
+      try {
+        if (typeof _ocgoReadFileSync !== 'function' || typeof _ocgoExistsSync !== 'function' || typeof _ocgoJoin !== 'function' || typeof _ocgoHomedir !== 'function') return null
+        const home = _ocgoHomedir()
+        const paths = [_ocgoJoin(home, '.local', 'share', 'opencode-console', 'credential.json')]
+        const xdg = (typeof process !== 'undefined' && process.env && process.env.XDG_DATA_HOME) || ''
+        if (xdg) paths.unshift(_ocgoJoin(xdg, 'opencode-console', 'credential.json'))
+        for (const p of paths) {
+          if (!_ocgoExistsSync(p)) continue
+          const cred = JSON.parse(String(_ocgoReadFileSync(p, 'utf8') || '').replace(/^\uFEFF+/, ''))
+          if (cred && cred.type === 'oauth' && cred.access) return { org: typeof cred.orgID === 'string' ? cred.orgID : '' }
+        }
+      } catch (e) { /* 无效凭据按未登录处理 */ }
+      return null
+    }
+
     // 运行官方抓取 python(envs: [['KEY','VALUE'],...] 注入环境变量)
     async function runOfficial(envs) {
       const cfg = readOfficialConfig()
       const org = cfg && typeof cfg.workspaceId === 'string' ? cfg.workspaceId.trim() : ''
-      const isConsoleOrg = /^org_[A-Za-z0-9]+$/.test(org)
+      const isConsoleOrg = /^org_[A-Za-z0-9]+$/.test(org) || readConsoleOAuthIdentity() !== null
       const cmd = buildPythonCmd(isConsoleOrg ? CONSOLE_PAYLOAD : OFFICIAL_PAYLOAD, envs)
       const spec = resolveCommand({ command: cmd, timeoutMs: 240000, stdoutMaxBytes: 64 * 1024 * 1024 })
       const result = await runCommand(spec)
@@ -1196,7 +1257,12 @@ return {
         try {
           const p = await runOfficial([['OCGO_LAST_TS', lastTs]])
           if (!p || !p.ok) {
-            ocgoLog('incremental not ok: ' + (p && p.error ? p.error : 'no data'))
+            const err = p && p.error ? p.error : 'no data'
+            ocgoLog('incremental not ok: ' + err)
+            if (!officialCache || !officialCache.data.ok) {
+              officialCache = { at: Date.now(), data: { ok: false, error: err } }
+              if (cache && cache.data) cache.data.official = officialCache.data
+            }
             return
           }
           syncOfficialToCache(toOfficialData(p))

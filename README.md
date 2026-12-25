@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license: MIT" /></a>
-  <a href="https://github.com/zhangting0228/dsh-opencode-go-hud"><img src="https://img.shields.io/badge/version-v1.7.2-22c3a6" alt="最新版本" /></a>
+  <a href="https://github.com/zhangting0228/dsh-opencode-go-hud"><img src="https://img.shields.io/badge/version-v1.7.3-22c3a6" alt="最新版本" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-2a3558" alt="平台：Windows、macOS、Linux" />
   <img src="https://img.shields.io/badge/runtime-DSH%20plugin-4d6bfe" alt="运行时：DSH 插件" />
   <img src="https://img.shields.io/badge/tests-27%20passing-22c3a6" alt="测试：27 通过" />
@@ -23,7 +23,7 @@
 
 ## 功能
 
-- 官方账户级用量：读取官网新版 Console `/api/usage` 聚合接口，支持跨设备；旧版 `usage.list` 仍兼容。凭据通过本地配置提供。
+- 官方账户级用量：读取官网新版 Console `/api/usage` 聚合接口，支持跨设备；优先使用 OpenCode Console CLI 的 OAuth 登录并自动续期。旧版 `usage.list` 仍兼容，也保留手工 Cookie 配置。
 - DSH 会话分析：按 DSH 会话、模型和日期统计 OpenCode Go 用量。
 - 配额监控：显示滚动 5 小时、周、月配额、重置时间和消耗速度预测。
 - 多 key 配额池：自动发现 `.credentials.yaml` 中的 `OPENCODE_GO_KEY_*`，支持切换和限流状态提示。
@@ -65,7 +65,13 @@ DSH 重启后动态定义会消失；长期使用请使用 Bundle 模式。
 
 ## 首次配置
 
-安装完成后，右下角会出现 OpenCode Go FAB。官方视图采用一次性手动凭据配置：
+安装完成后，右下角会出现 OpenCode Go FAB。官方视图优先使用本机的 **OpenCode Console CLI** OAuth 登录（推荐）：
+
+1. 终端运行 `opencode-console login`，选择 OpenCode Go 所在 workspace。
+2. HUD 会自动读取 `~/.local/share/opencode-console/credential.json`，用其中的 OAuth access token 请求官方用量；token 临近过期时会调用 `opencode-console token --json` 自动续期。
+3. 不需要复制 Cookie，也不需要把 token 填进面板、配置或环境变量。
+
+如果没有安装 Console CLI，也可以使用手动 Cookie 配置（浏览器会话凭据过期后需要重新复制）：
 
 1. 在普通浏览器中打开 OpenCode Console 的 Usage 页面（形如 `https://opencode.ai/console/org_.../usage/me`）并确认已登录。
 2. 按 `F12`（或 `Ctrl+Shift+I`）打开开发者工具；进入 **Application/应用 → Storage/存储 → Cookies → https://opencode.ai**。
@@ -73,9 +79,11 @@ DSH 重启后动态定义会消失；长期使用请使用 Bundle 模式。
 4. 回到 Usage 页面地址栏，复制形如 `org_01MAHSRM6R3KHD7DC4A5FE0BAN` 的组织 ID（`org_` 开头）作为 `workspaceId`。
 5. 将两项分别填入面板的两个输入框，点击“保存并刷新”。看到“已保存,刷新中…”后等待官方视图更新。
 
+官方文档还提供可设为永不过期的 Console API Key（`oc_sk_...`，需要 `Usage › Read`），用于 `/console/api/v2/usage/export` 的 7/30/90 天用量导出；HUD 目前没有接入该导出接口。
+
 如果浏览器的 Application/应用标签没有显示，点击开发者工具顶部的 `>>` 更多标签；也可以使用 Firefox 的“存储/Storage”面板完成相同操作。
 
-凭据保存后，后续刷新不需要再次登录，也不需要以调试模式启动浏览器。Safari、Firefox 也可以用于手动复制凭据。
+手动 Cookie 保存后，在浏览器会话有效期内无需再次输入，也不需要以调试模式启动浏览器。Safari、Firefox 也可以用于手动复制凭据；会话过期后请重新复制，或改用 Console CLI 登录。
 
 手动填写：
 
@@ -165,7 +173,7 @@ v1.7.0 会在读取 DSH 会话列表时按真实 `session.id` 去重；统计聚
 
 ### 当前已知限制
 
-- 官方主流程不再自动启动浏览器或探测 CDP 端口，首次使用需要手动填写 Console Cookie（`__Host-console_session`）值和组织 ID（`org_...`）。这样可以避开已有 Edge 进程合并、固定端口失效和受限 shell 写盘问题。
+- 官方主流程不再自动启动浏览器或探测 CDP 端口：优先读取 Console CLI 的 OAuth 登录；没有 CLI 登录时才需要手动填写 Console Cookie（`__Host-console_session`）值和组织 ID（`org_...`）。
 - DSH 首次扫描需要读取会话事件，通常需要 10-60 秒；扫描完成前 DSH 视图会显示扫描中，不会用 0 数据误导。
 - 新版 Console `/console/api/usage/*` 是官网内部接口，依赖其鉴权与响应格式；新版仅提供每日 × 模型聚合，插件无法再按逐请求时间回填 DSH 会话，官方视图中的最近会话金额使用本地估算。
 - `scripts/verify-cdp.mjs` 仍可用于排查本机 CDP，但它不是面板主流程，也不会自动把凭据写入插件配置。
@@ -180,7 +188,7 @@ v1.7.0 会在读取 DSH 会话列表时按真实 `session.id` 去重；统计聚
 
 ### 官方明细加载失败，但配额正常
 
-这是可能的正常降级状态。配额接口使用 OpenCode CLI key，不依赖官方 Cookie；官方明细则需要 Cookie 和 workspace ID。先确认登录状态，再点击“重试提取”。
+这是可能的正常降级状态。配额接口使用 OpenCode CLI key，不依赖官方凭据。官方明细优先读取 Console CLI OAuth；也可运行 `opencode-console status --json` 确认登录，或检查手动 Cookie 和 workspace ID 是否有效。
 
 ### 重启后插件消失
 
@@ -219,7 +227,7 @@ dsh --profile my-profile
 
 ```sh
 npm run build      # 生成 lib/并执行构建门禁
-npm test           # 运行 27 个 Node 测试
+npm test           # 运行 31 个 Node 测试（27 通过，4 个既有上游断言失败）
 npm run typecheck  # 检查 src/host.js 和 src/client.js 语法
 ```
 
