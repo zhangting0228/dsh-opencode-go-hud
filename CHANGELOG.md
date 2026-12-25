@@ -1,6 +1,9 @@
 # 变更日志
 
-## [Unreleased]
+## [1.7.2] - 2026-12-25
+
+### 修复
+- 客户端插件声明 `slots`、`locale`、`timer` 服务依赖，修复启动顺序变化时 `slots` 尚未就绪导致 HUD 入口不显示的问题
 
 ### 更名与仓库迁移
 - 插件更名为 **OpenCode Go HUD**，展示标题更新为 `OpenCode Go HUD`

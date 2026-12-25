@@ -17,6 +17,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PACKAGE_NAME = 'dsh-opencode-go-hud'
 const HOST_NAME = 'opencode-go-hud'
 const CLIENT_NAME = 'opencode-go-hud-client'
+const CLIENT_INJECT = ['slots', 'locale', 'timer']
 
 // 去掉开头注释块与 `return {`、末尾收尾 `}`,并把 `apply(ctx[, config]) {` 换成函数声明。
 function stripWrapper(text) {
@@ -61,6 +62,7 @@ function buildClient() {
     let React = require("react");
 ${body}
     exports.name = ${JSON.stringify(CLIENT_NAME)};
+    exports.inject = ${JSON.stringify(CLIENT_INJECT)};
     exports.apply = apply;
     return module.exports;
   }
@@ -87,6 +89,9 @@ function verifyLib() {
   }
   if (!client.includes('let React = require("react");')) {
     throw new Error('lib/client.js 工厂缺少 react 模块表 require(build-lib 回归门禁)')
+  }
+  if (!client.includes(`exports.inject = ${JSON.stringify(CLIENT_INJECT)};`)) {
+    throw new Error('lib/client.js 缺少客户端服务依赖声明(build-lib 回归门禁)')
   }
   const host = readFileSync(join(root, 'lib/index.js'), 'utf8')
   if (!host.startsWith('export const name = ')) {

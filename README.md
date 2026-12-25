@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license: MIT" /></a>
-  <a href="https://github.com/zhangting0228/dsh-opencode-go-hud"><img src="https://img.shields.io/badge/version-v1.7.1-22c3a6" alt="最新版本" /></a>
+  <a href="https://github.com/zhangting0228/dsh-opencode-go-hud"><img src="https://img.shields.io/badge/version-v1.7.2-22c3a6" alt="最新版本" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-2a3558" alt="平台：Windows、macOS、Linux" />
   <img src="https://img.shields.io/badge/runtime-DSH%20plugin-4d6bfe" alt="运行时：DSH 插件" />
   <img src="https://img.shields.io/badge/tests-27%20passing-22c3a6" alt="测试：27 通过" />

@@ -1,6 +1,6 @@
 {
   "name": "dsh-opencode-go-hud",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "description": "OpenCode Go HUD — OpenCode Go 用量与花费悬浮仪表盘，DeepSeek Harness (DSH) 插件：可拖拽缩放，实时展示 OpenCode Go 配额、官方 Console 用量与 DSH 会话花费",
   "author": "zhangting0228",
   "homepage": "https://github.com/zhangting0228/dsh-opencode-go-hud#readme",
@@ -61,7 +61,6 @@
     "billing"
   ]
 }
-
 
 
 

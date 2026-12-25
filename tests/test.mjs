@@ -736,6 +736,7 @@ test('lib/client.js 以注册形态加载并可 materialize', async () => {
   const React = { createElement: () => ({}) }
   const mod = registered.factory((spec) => { if (spec === 'react') return React; throw new Error('unexpected require ' + spec) })
   assert.equal(mod.name, 'opencode-go-hud-client')
+  assert.deepEqual([...mod.inject], ['slots', 'locale', 'timer'], '必须声明服务依赖，避免在 slots 就绪前 apply')
   assert.equal(typeof mod.apply, 'function')
 })
 
